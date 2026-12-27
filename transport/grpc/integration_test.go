@@ -87,32 +87,43 @@ func TestYARPCBasic(t *testing.T) {
 
 func TestYARPCUnarySendsUnreadRequestBytes(t *testing.T) {
 	t.Parallel()
+	tests := []struct {
+		name  string
+		value string
+	}{
+		{name: "small", value: "bar"},
+		{name: "large_1MiB", value: strings.Repeat("a", 1<<20)},
+	}
 	opts := testEnvOptions{}
 	opts.do(t, func(t *testing.T, env *testEnv) {
-		const prefix = "already read"
-		data, err := proto.Marshal(&examplepb.SetValueRequest{Key: "foo", Value: "bar"})
-		require.NoError(t, err)
-		reader := bytes.NewReader(append([]byte(prefix), data...))
-		_, err = reader.Seek(int64(len(prefix)), io.SeekStart)
-		require.NoError(t, err)
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				const prefix = "already read"
+				data, err := proto.Marshal(&examplepb.SetValueRequest{Key: tt.name, Value: tt.value})
+				require.NoError(t, err)
+				reader := bytes.NewReader(append([]byte(prefix), data...))
+				_, err = reader.Seek(int64(len(prefix)), io.SeekStart)
+				require.NoError(t, err)
 
-		ctx, cancel := context.WithTimeout(context.Background(), testtime.Second)
-		defer cancel()
-		response, err := env.Outbound.Call(ctx, &transport.Request{
-			Caller:    env.Caller,
-			Service:   env.Service,
-			Encoding:  protobuf.Encoding,
-			Procedure: procedure.ToName("uber.yarpc.internal.examples.protobuf.example.KeyValue", "SetValue"),
-			Body:      reader,
-			BodySize:  len(prefix) + len(data),
-		})
-		require.NoError(t, err)
-		defer response.Body.Close()
-		assert.Zero(t, reader.Len())
+				ctx, cancel := context.WithTimeout(context.Background(), 5*testtime.Second)
+				defer cancel()
+				response, err := env.Outbound.Call(ctx, &transport.Request{
+					Caller:    env.Caller,
+					Service:   env.Service,
+					Encoding:  protobuf.Encoding,
+					Procedure: procedure.ToName("uber.yarpc.internal.examples.protobuf.example.KeyValue", "SetValue"),
+					Body:      reader,
+					BodySize:  len(prefix) + len(data),
+				})
+				require.NoError(t, err)
+				defer response.Body.Close()
+				assert.Zero(t, reader.Len())
 
-		value, err := env.GetValueYARPC(context.Background(), "foo")
-		require.NoError(t, err)
-		assert.Equal(t, "bar", value)
+				value, err := env.GetValueYARPC(ctx, tt.name)
+				require.NoError(t, err)
+				assert.True(t, value == tt.value, "received payload differs: got %d bytes, want %d", len(value), len(tt.value))
+			})
+		}
 	})
 }
 
