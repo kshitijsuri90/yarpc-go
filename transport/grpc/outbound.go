@@ -191,12 +191,12 @@ func (o *Outbound) invoke(
 			}
 			msg = payload
 		} else {
-			var payload []byte
-			payload, err = ioutil.ReadAll(request.Body)
+			var bytes []byte
+			bytes, err = ioutil.ReadAll(request.Body)
 			if err != nil {
 				return err
 			}
-			msg = payload
+			msg = bytes
 		}
 	}
 	fullMethod, err := procedureNameToFullMethod(request.Procedure)
